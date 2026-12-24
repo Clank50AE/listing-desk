@@ -1,0 +1,57 @@
+{
+  "name": "listing-desk",
+  "productName": "Listing Desk",
+  "version": "2.2.0",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.cjs",
+    "dist": "electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "42.11.18",
+    "electron-builder": "26.18.0"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  },
+  "description": "Cross-listing and inventory management for desktop resellers",
+  "author": "Clank50AE",
+  "repository": "https://github.com/Clank50AE/listing-desk.git",
+  "license": "UNLICENSED",
+  "private": true,
+  "build": {
+    "appId": "com.clank50ae.listingdesk",
+    "productName": "Listing Desk",
+    "files": [
+      "*.cjs",
+      "*.mjs",
+      "public/**/*",
+      "settings.example.json",
+      "README.txt",
+      "*-LICENSE"
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Clank50AE",
+        "repo": "listing-desk",
+        "releaseType": "release"
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "artifactName": "Listing-Desk-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "deleteAppDataOnUninstall": false
+    },
+    "linux": {
+      "target": "AppImage",
+      "category": "Office",
+      "artifactName": "Listing-Desk-${version}-${arch}.${ext}"
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "mode":"live",
+  "ollamaModel":"llama3.2",
+  "ebay":{"clientId":"","secret":"","refreshToken":"","location":"","paymentPolicyId":"","returnPolicyId":"","fulfillmentPolicyId":""},
+  "etsy":{"key":"","secret":"","refreshToken":"","shop":"","shipping_profile_id":"","readiness_state_id":""},
+  "woo":{"url":"","key":"","secret":""}
+}

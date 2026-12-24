@@ -1,0 +1,13 @@
+node_modules/
+dist/
+settings.json
+live.json
+demo.json
+etsy-token.json
+*.tmp
+*.log
+*.pem
+*.key
+*.pfx
+.env*
+.DS_Store
