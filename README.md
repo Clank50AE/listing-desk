@@ -1,31 +1,29 @@
-# Listing Desk
+# Listing Desk 2.3.0
 
-Desktop inventory, cross-listing and sales tracking for individual resellers. Keep photos, costs and listing links on your computer. Review profit by marketplace and manage the remaining listings when one sells.
+[User guide](README.txt) · [Audit and progress](PROGRESS.md)
 
-[Download the latest release](https://github.com/Clank50AE/listing-desk/releases/latest) · [Setup and limitations](README.txt)
+Electron desktop app for individual US resellers. [Download the latest release](https://github.com/Clank50AE/listing-desk/releases/latest). Use a private test profile first. Real seller transactions have not been exercised. Existing installations need an inventory export and private copy of the old data directory before upgrade.
 
-## Install and update
+## Develop and verify
 
-- **Windows x64** — Download and run the Setup executable.
-- **Linux x86_64** — Save the AppImage in a writable folder, make it executable and run it.
-- **Upgrading from the 2.1 portable build** — Back up inventory and the settings folder, close the old copy, then install the new build once. Use the same operating system account. Check the inventory and connections before posting. Avoid running two versions at the same time.
+Use Node 24 and npm. Run `npm ci`, `npm test`, `npm run test:desktop` and `npm start`. On headless Linux, prefix desktop tests with `xvfb-run -a`. The migration test runs as `xvfb-run -a node qa/migrate.cjs /absolute/path/to/2.2.0-source` with a separate practice profile. To run the smoke tests against a packaged Linux build, set BUILD to the absolute path to dist/linux-unpacked/listing-desk. Unit tests use temporary SQLite databases and mocked HTTP. No tests need seller credentials. npm run dist builds for the current platform. The Linux cross-build helper in qa/windows.cjs uses the pinned builder's NSIS uninstaller reader instead of running a Windows executable under Wine. For release prefer a native Windows runner.
 
-Installed builds check this repository for newer stable releases at each launch. The window title shows the result. The app downloads an available update in the background, verifies the release metadata checksum and installs on normal exit. Open the app again to use the new version. Offline checks do not prevent startup. Source runs and unpacked Linux builds do not auto-update.
+The existing workflow creates public releases on main when package.json changes. Installed builds check stable GitHub releases on launch and stage a newer version for installation on full exit. No code signing is configured. Release checksums cannot protect against a compromised publisher.
 
-Builds are unsigned. Checksums detect damaged downloads but cannot protect against a compromised release publisher. Only use releases from this repository.
+## How the app runs
 
-## Before posting
+- The main process uses one SQLite file per mode and a serialized worker. Transactions persist inventory changes, sale keys and related removal tasks together. The old IndexedDB and order JSON are read only at first migration. Keep legacy files private. A crash during POST requires review. A returned remote ID enables read-only verification. Retry transient checks with 30-second exponential backoff, up to six attempts, respecting Retry-After. Connectivity is based on actual requests. No orders are fetched while monitoring is off unless explicitly requested.
+- Scheduled times use the computer's local clock. The worker wakes every ten seconds. Its limit applies to tasks per pass, not individual network requests. Tray mode is optional. There is no always-on cloud worker, startup login service or offline guarantee. Manual stock and cancellation decisions require website review. Duplicate simultaneous sales cannot be prevented across unrelated sites.
+- Snapshot files under backups/live and backups/demo include inventory, photos, drafts and worker state. One snapshot per day while running plus migration, delete and explicit snapshots. Keep the newest 14 per mode. Store credentials, browser sessions and local template preferences are excluded. Restore only trusted local files. Stop before restoring. A safety copy is created. Restore pauses the worker and flags unfinished tasks. Restored state can lag the actual marketplaces. Reconcile before enabling automation. JSON inventory import adds records only and rejects duplicate IDs and SKUs. It cannot restore the automation ledger.
+- Inventory CSV accepts title, price, sku, cost, quantity, bin, brand, size, condition, category, desc, shipping and sites. Separate site names with |. Exported quantity is remaining stock, not historical sales. Do not re-import sold rows or use CSV as a backup. Sales CSV imports use the exported headings, including sale_id. Only offline unlinked inventory with matching SKU and site is accepted. Historical rows use the item's stored cost. Import is all-or-nothing and reduces available units. ROI uses profit divided by cost of sold units. Sell-through is net units sold divided by total recorded units. Days to sell uses item creation date. Imported dates and detection dates may need review. Estimated sale amounts exclude unknown fees until finalized. Reversals assume full restock and exclude reversed sales, not tax accounting.
+- Browser features are assisted only. Real seller sign-ins are isolated in a persistent Chromium partition. Forms, offer sending, sharing, stale relisting, browser sale scraping, CAPTCHA handling and auto-clicks are not enabled. The old synthetic browser scripts were unreliable on real pages and do not establish permission. Bulk files require the current blank template and account eligibility. Poshmark exports use draft availability and SKU matching can affect existing listings.
 
-New installations start in **live mode** with connectors off. Switch to practice mode in Connections for simulations. Embedded marketplace pages are real in both modes. API and browser connectors are experimental. Review each marketplace's rules and verify all results. Browser tests used local examples, not actual seller transactions. The app must stay running for monitoring. Off-screen orders and cash sales can be missed. Review other listings after every sale.
+## Private API setup
 
-Never commit settings, inventory, backups, cookies or credentials. Keep the local data folder private.
+Create a private JSON file outside this repository using the relevant section of settings.example.json. Never put secrets in the project. In live mode, choose Marketplaces > Import credentials for one seller at a time. The native process reads the file and stores credentials using Electron safeStorage when secure storage is available. The file picker never sends secrets to the renderer. Protect or remove the original file yourself. On Linux, unlock the system keyring. If no secure backend exists the connectors stay disabled. Existing plaintext configuration and Etsy refresh records migrate when secure storage is available. Old copies and private backups may still contain secrets. Keep them secure. Never substitute an unrelated seller for existing jobs. A configured account must pass Check orders now before it is considered reachable.
 
-## Development
-
-Use Node.js 24. Run `npm ci`, `npm test`, then `npm start`. Build an installer for the current platform with `npm run dist -- --x64`.
-
-## Publishing an update
-
-On main, bump the stable version with `npm version patch --no-git-tag-version`, commit the code and both package files, and push. The Desktop release workflow builds Windows and Linux, runs tests and publishes both packages with their update metadata as a single GitHub Release. Existing versions are never overwritten. Avoid modifying a published release. Fix problems by shipping a higher version.
-
-The bundled ExcelJS and fflate libraries retain their license notices in this repository.
+- [eBay US](https://developer.ebay.com/api-docs/sell/static/inventory/inventory-item-to-offer.html) needs clientId, secret, seller refreshToken for sell.inventory and sell.fulfillment, inventory location key, paymentPolicyId, returnPolicyId and fulfillmentPolicyId. Fixed price, single unit, HTTPS photos, leaf category ID and allowed condition code. Provide category-specific aspects as a JSON map of string arrays. The remote SKU is LD- plus the item ID. Older imported offers outside the monitor are not linked automatically.
+- [Etsy](https://developers.etsy.com/documentation/essentials/authentication/) needs key, secret, seller refreshToken with listings_r, listings_w and transactions_r, shop ID, shipping_profile_id and readiness_state_id. Eligible single-unit items only. Requires taxonomy, who_made and when_made codes. Draft creation and photo uploads occur before activation. A failed activation may leave a draft.
+- [WooCommerce](https://developer.woocommerce.com/docs/apis/rest-api/) needs an HTTPS store URL, read/write consumer key and secret. US dollar simple products with tracked stock. Provide hosted photo links. Optional product import examines up to 2,000 published simple products, skips missing stock/SKU and ambiguous matches and links imported IDs. Enter item costs afterward. Imports don't retrieve photos or variations. Scheduled reductions check the saved price before writing and verify afterward. No automatic discounts by default.
+- Multi-unit stock is local or WooCommerce only. Partial sales on another site require manual quantity reconciliation. Paid order matches use remote item IDs and order line keys. A reversal, possible duplicate or changed association requires review. No refund, offer or relisting actions are issued. Use verified stores only and review each result. Rates, required fields and permissions vary.
+- Optional AI uses a local Ollama server on 127.0.0.1:11434. Set ollamaModel in the app data settings.json to an installed vision-capable model for photos. Only the first two JPEG images and listing text are supplied. No paid model is bundled. Review every suggestion. There is no comparable-price data source and no guarantee of factual accuracy.

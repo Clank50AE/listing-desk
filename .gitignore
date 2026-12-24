@@ -11,3 +11,7 @@ etsy-token.json
 *.pfx
 .env*
 .DS_Store
+*.sqlite*
+*.bin
+backups/
+*.sqlite-journal
