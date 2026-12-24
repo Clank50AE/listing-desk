@@ -3,9 +3,13 @@ const test = require('node:test'),
   fs = require('node:fs'),
   os = require('node:os'),
   path = require('node:path')
-const tmp = (t) => {
+const tmp = (t, close) => {
   let d = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-'))
-  t.after(() => fs.rmSync(d, { recursive: true, force: true }))
+  t.after(() => {
+    // Windows holds a lock on SQLite files until the database closes.
+    close?.()
+    fs.rmSync(d, { recursive: true, force: true })
+  })
   return d
 }
 const item = (id = 1) => ({
@@ -21,10 +25,10 @@ const item = (id = 1) => ({
   desc: 'Blue',
 })
 const setup = async (t, opts = {}) => {
-  let d = tmp(t),
+  const fixture = { time: 1800000000000, events: [], writes: 0, ends: 0 }
+  let d = tmp(t, () => fixture.store?.close()),
     { storage } = await import('../storage.mjs'),
     { worker } = await import('../worker.mjs')
-  const fixture = { time: 1800000000000, events: [], writes: 0, ends: 0 }
   function client(k) {
     let active = true
     return {
@@ -52,7 +56,6 @@ const setup = async (t, opts = {}) => {
     fixture.store.close()
     open()
   }
-  t.after(() => fixture.store.close())
   fixture.w.migrate([item()])
   fixture.post = async (due) => {
     fixture.w.publish(
