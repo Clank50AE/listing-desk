@@ -1,74 +1,468 @@
-let sync={jobs:{},enabled:[]}
-async function api(action,args={}){
- const data=await window.native.request({action,...args})
- if(action!=='ai')sync=data
- return data
+let sync = { jobs: {}, enabled: [] },
+  viewName = '',
+  busyUI = false
+const byId = (id) => items.find((x) => x.id === Number(id))
+const localDate = () => new Date().toLocaleDateString('sv-SE')
+async function request(action, args = {}) {
+  let r = await native.request({ action, ...args })
+  if (r?.failure) throw Error(r.failure)
+  return r
 }
-async function initPlus(){
- try{await api('status');window.ready=true
- document.querySelector('strong').textContent=sync.demo?'Listing Desk · DEMO':'Listing Desk · LIVE'
- homePage();startDesktop()
- setInterval(async()=>{try{let before=JSON.stringify(sync.jobs);await api('status');notifySales(JSON.parse(before))
- if(browser.hidden&&before!==JSON.stringify(sync.jobs)&&!dirty&&!$('form')&&!$('publish'))homePage()
- else if($('health'))$('health').innerHTML=health()
- else if(before!==JSON.stringify(sync.jobs))toast('Order update — reopen inventory')
- }catch{toast('Monitor unreachable. Check connections.')}},20000)
- }catch(e){alert(e.message)}
+async function attempt(fn) {
+  try {
+    await fn()
+  } catch (e) {
+    alert(e.message || 'Could not finish. Please try again.')
+  }
 }
-function reconcile(x){
- let j=sync.jobs[x.id];if(!j)return
- x.live=[...x.live.filter(k=>!j.links[k]&&k!==j.sold),...Object.keys(j.links).filter(k=>['Live','Removing','Check removal'].includes(j.links[k].state))]
+async function change(action, args = {}) {
+  sync = await request(action, args)
+  items = await request('list')
+  items.forEach(reconcile)
+  badge()
 }
-function health(){
- return (sync.demo?'Practice mode · Simulated orders only. ':'Live · Keep the app running. ')+ (!sync.demo&&!sync.enabled.length?'No automated stores enabled. Open Connections to set up browser or API access.':'Checks every 2 minutes.')+'<br>'+(sync.demo?[]:sync.enabled).map(k=>k+' · '+esc(sync.checks[k]?.error|| (sync.checks[k]?.time?new Date(sync.checks[k].time).toLocaleTimeString():'Waiting for listings'))).join(' &nbsp; ')
+async function save(x, next = homePage) {
+  await change('save', { rows: [x] })
+  next(byId(x.id))
 }
-function dashboard(){
- let box=document.createElement('aside')
- box.innerHTML='<div id=health>'+health()+'</div><button id=poll>Check orders now</button>'
- $('app').prepend(box);removals(box)
- $('poll').onclick=async()=>{try{await api('poll');homePage()}catch(e){toast(e.message)}}
- for(let [id,j] of Object.entries(sync.jobs)){
- let x=items.find(x=>x.id==id)
- let msg=[j.conflict,!x?'Missing local item — restore backup':'',j.sold&&!x?.sale?'Sold on '+j.sold+' · Record actual price and costs':'',j.sold&&x?.live.length?'Check remaining listings':'',...Object.entries(j.links).filter(([k,l])=>l.error||l.state==='Check manually'||!sync.enabled.includes(k)).map(([k,l])=>k+' '+(l.error||'needs review'))].filter(Boolean).join(' · ')
- if(msg){let b=document.createElement('button');b.textContent=j.title+' — '+msg;b.onclick=()=>x&&desk(x);box.append(b)}
- }
+function reconcile(x) {
+  const j = sync.jobs[x.id]
+  if (!j) return
+  x.live = [
+    ...new Set([
+      ...x.live.filter((k) => !j.links[k] && k !== j.sold),
+      ...Object.keys(j.links).filter((k) =>
+        ['Live', 'Stock review', 'Awaiting removal', 'Removing', 'Check removal'].includes(
+          j.links[k].state,
+        ),
+      ),
+    ]),
+  ]
 }
-function panel(x){
- let j=sync.jobs[x.id],targets=x.sites.filter(k=>sync.enabled.includes(k)&&!x.live.includes(k))
- let box=document.createElement('section');$('app').querySelector('nav').after(box)
- if(j){
- box.innerHTML='<h2>Order monitor</h2>'+Object.entries(j.links).map(([k,l])=>'<div class=market>'+k+' · '+esc(l.state)+' '+esc(l.id||l.offer)+' '+esc(l.error)+'</div>').join('')+'<p>'+esc(j.conflict|| (j.sold?'Sold on '+j.sold+' · Check any manual listings.':'Only connected listings above are monitored. Local edits do not update published details.'))+'</p>'
- browserJobs(box,x,j);if(sync.demo&&!j.sold)for(let k of Object.keys(j.links)){
- let b=document.createElement('button');b.textContent='Simulate sale on '+k;b.onclick=async()=>{await api('sale',{id:x.id,market:k});desk(x)};box.append(b)}
- return
- }
- if(x.sale||!targets.length){box.remove();return}
- box.innerHTML='<h2>'+ (sync.demo?'Practice publishing':'Publish once')+'</h2><p>'+targets.join(' · ')+' (one unit each). Verify results on every site. Unsupported forms need manual completion.</p>'+(!sync.demo? (targets.some(k=>['WooCommerce','eBay'].includes(k))?'<label>Public HTTPS photo URLs for eBay and WooCommerce, one per line<textarea id=urls></textarea></label>':'')+targets.filter(k=>assisted.includes(k)).map(k=>field('cat'+assisted.indexOf(k),k+' category')).join('')+(targets.includes('Poshmark')?field('original','Poshmark original price','','number'):'')+(targets.includes('eBay')?field('category','eBay category ID')+field('ebCondition','eBay condition code')+field('aspects','eBay specifics as JSON','{}'):'')+(targets.includes('Etsy')?field('taxonomy','Etsy taxonomy ID')+field('maker','Etsy who_made')+field('era','Etsy when_made'):''):'')+'<button class=primary id=publish>'+(sync.demo?'Simulate publish everywhere':'Publish to selected stores')+'</button>'
- $('publish').onclick=async e=>{
- let b=e.target;b.disabled=true
- try{
- const val=k=>$(k)?.value.trim()
- let p={categories:Object.fromEntries(assisted.map((k,i)=>[k,val('cat'+i)])),original:val('original'),urls:(val('urls')||'').split(/\s+/).filter(Boolean),condition:val('ebCondition'),category:val('category'),aspects:JSON.parse(val('aspects')||'{}'),taxonomy:val('taxonomy'),maker:val('maker'),era:val('era')}
- if(!sync.demo&&!confirm('Publish now on '+targets.join(', ')+' at '+money(x.price)+' each? Fees may apply. Detected sales will trigger automatic removal on the other connected sites.'))return
- b.textContent='Submitting… Keep open and verify each result.';await api('publish',{x,p,targets});if(b.isConnected)desk(x)
- }catch(e){alert(e.message)}finally{b.disabled=false;b.textContent=sync.demo?'Simulate publish everywhere':'Publish to selected stores'}
- }
+function badge() {
+  $('env').textContent =
+    (sync.demo ? 'Practice' : 'Live') +
+    ' · ' +
+    (sync.prefs.paused
+      ? 'Stopped'
+      : sync.running
+        ? 'Working'
+        : sync.prefs.monitor
+          ? 'Monitoring'
+          : 'Manual')
+  $('halt').textContent = sync.prefs.paused ? 'Resume automation' : 'Stop automation'
 }
-async function record(x,market,done){
- if(sync.jobs[x.id]){
- if(sync.jobs[x.id].sold&&market!==sync.jobs[x.id].sold){alert('This item was already marked sold on '+sync.jobs[x.id].sold);return}
- if(!sync.demo&&!sync.jobs[x.id].sold&&!confirm('Confirm sale and remove remaining connected listings now?'))return
- try{await api('sale',{id:x.id,market});reconcile(x)}catch(e){alert(e.message);return}
- }
- done()
+function previous() {
+  return new Promise((resolve, reject) => {
+    let r = indexedDB.open('ListingDesk', 1)
+    r.onupgradeneeded = () => r.result.createObjectStore('items', { keyPath: 'id' })
+    r.onerror = () =>
+      reject(Error('Cannot read your original inventory. Close older copies and restart.'))
+    r.onsuccess = () => {
+      let q = r.result.transaction('items').objectStore('items').getAll()
+      q.onsuccess = () => {
+        resolve(q.result)
+        r.result.close()
+      }
+      q.onerror = () => reject(Error('Import failed. Original records are intact.'))
+    }
+  })
 }
-function addAI(){
- let b=document.createElement('button');b.type='button';b.textContent='Draft description · local AI'
- $('desc').parentNode.after(b)
- b.onclick=async()=>{
- let x=Object.fromEntries(['title','size','brand','condition','desc'].map(k=>[k,$(k).value]))
- b.disabled=true
- try{let {text}=await api('ai',{x});if(b.isConnected&&text&&confirm(text+'\n\nUse this draft? Verify details before publishing.')){$('desc').value=text;dirty=true}}
- catch{alert('Start Ollama locally with the model in settings (default llama3.2).')}finally{b.disabled=false}
- }
+async function initPlus() {
+  let s = await request('status')
+  await change('init', { rows: s.migrated ? [] : await previous() })
+  window.ready = true
+  startDesktop()
+  for (let [id, fn] of Object.entries({
+    dash: overview,
+    home: homePage,
+    cross: crossList,
+    add: () => edit(),
+    analytics: stats,
+    activity: historyPage,
+    connections: connections,
+    automation: center,
+    settings: settingsPage,
+    batch: bulk,
+  })) {
+    $(id).onclick = () => go(() => attempt(fn))
+  }
+  $('halt').onclick = () =>
+    attempt(async () => {
+      if (
+        sync.prefs.paused &&
+        !confirm('Resume scheduled tasks? This can restart previously approved actions.')
+      )
+        return
+      sync = await request(sync.prefs.paused ? 'prefs' : 'stop', { p: { paused: false } })
+      badge()
+      toast(sync.prefs.paused ? 'Stopped. Verify requests already sent.' : 'Automation resumed.')
+      if (!dirty && browser.hidden) center()
+    })
+  overview()
+  setInterval(async () => {
+    if (busyUI) return
+    try {
+      let s = await request('status'),
+        diff = s.revision !== sync.revision
+      let changed = diff || s.history[0]?.at !== sync.history[0]?.at || s.running !== sync.running
+      sync = s
+      badge()
+      if (diff) {
+        items = await request('list')
+        items.forEach(reconcile)
+      }
+      if (changed && !dirty && browser.hidden && !document.querySelector('dialog[open]')) {
+        if ($('dashView')) overview()
+        else if ($('taskList')) tasks()
+        else if ($('q')) $('q').oninput()
+        else if (current && !$('form') && !$('publish') && !$('reduce')) desk(byId(current.id))
+      }
+    } catch {
+      toast('Could not read the worker. Check Activity.')
+    }
+  }, 3500)
+}
+function panel(x) {
+  const j = sync.jobs[x.id],
+    targets = x.sites.filter((k) => sync.enabled.includes(k) && !x.live.includes(k) && !j?.links[k])
+  const box = document.createElement('section')
+  $('app').querySelector('nav').after(box)
+  if (j) {
+    box.innerHTML =
+      '<h2>Listing status</h2>' +
+      Object.entries(j.links)
+        .map(
+          ([m, l]) =>
+            '<div class=market><b>' +
+            m +
+            '</b> · ' +
+            esc(l.state) +
+            ' ' +
+            esc(l.id || '') +
+            ' ' +
+            esc(l.error) +
+            '</div>',
+        )
+        .join('') +
+      (j.conflict
+        ? '<aside>' +
+          esc(j.conflict) +
+          '</aside>' +
+          btn('I reviewed this issue', async () => {
+            if (confirm('Reviewed the order, listing and stock?')) {
+              await change('resolve', { id: x.id })
+              desk(byId(x.id))
+            }
+          })
+        : '')
+    for (const [m, l] of Object.entries(j.links)) {
+      if (!l.id && l.state === 'Check manually' && !j.sold)
+        box.insertAdjacentHTML(
+          'beforeend',
+          btn('Review failed ' + m + ' submission', async () => {
+            if (
+              !confirm(
+                'Check your seller account first. Continue ONLY if you verified there is no listing, offer or draft for this item on ' +
+                  m +
+                  '. Allow a fresh submission?',
+              )
+            )
+              return
+            await change('resetLink', { id: x.id, market: m })
+            desk(byId(x.id))
+          }),
+        )
+      if (l.url && shopName(l.url) === m)
+        box.insertAdjacentHTML(
+          'beforeend',
+          btn('Open ' + m, () => browse([[m, l.url]])),
+        )
+      if (!sync.enabled.includes(m) && !['Sold', 'Removed', 'Manually closed'].includes(l.state))
+        box.insertAdjacentHTML(
+          'beforeend',
+          btn('Confirm ' + m + ' closed', async () => {
+            if (confirm('Verified the page is no longer for sale?')) {
+              await change('manualEnd', { id: x.id, market: m })
+              desk(byId(x.id))
+            }
+          }),
+        )
+      if (
+        sync.enabled.includes(m) &&
+        l.id &&
+        ['Check manually', 'Check removal', 'Awaiting removal'].includes(l.state)
+      )
+        box.insertAdjacentHTML(
+          'beforeend',
+          btn('Recheck ' + m, async () => {
+            if (!j.sold || confirm('Attempt removal if this listing is active?')) {
+              await change('recheck', { id: x.id, market: m })
+              center()
+            }
+          }),
+        )
+    }
+    if (!sync.demo && j.links.WooCommerce?.state === 'Live')
+      box.insertAdjacentHTML(
+        'beforeend',
+        '<details><summary>Schedule a WooCommerce price reduction</summary>' +
+          field('reduce', 'New price ($)', '', 'number') +
+          field('reduceAt', 'When · local time', '', 'datetime-local') +
+          btn('Schedule price change', async () => {
+            const price = +$('reduce').value,
+              due = new Date($('reduceAt').value).getTime()
+            if (
+              confirm(
+                'Change the live WooCommerce price to ' +
+                  money(price) +
+                  ' at ' +
+                  new Date(due).toLocaleString() +
+                  '?',
+              )
+            ) {
+              await change('price', { id: x.id, rev: x.rev, due, p: { price } })
+              center()
+            }
+          }) +
+          '</details>',
+      )
+    if (sync.demo && !j.sold)
+      for (let k of Object.keys(j.links))
+        if (j.links[k].state === 'Live')
+          box.insertAdjacentHTML(
+            'beforeend',
+            btn('Simulate sale on ' + k, () => sale(x, k)),
+          )
+  }
+  if (!targets.length || !x.available || j?.sold) {
+    if (!j) box.remove()
+    return
+  }
+  box.insertAdjacentHTML(
+    'beforeend',
+    '<h2>' +
+      (sync.demo ? 'Practice publishing' : 'Publish to stores') +
+      '</h2><p>' +
+      targets.map((k) => k + ' ' + money(x.prices?.[k] || x.price)).join(' · ') +
+      '</p>' +
+      (!sync.demo ? publishFields(targets, x) : '') +
+      field('due', 'Schedule locally · blank runs now', '', 'datetime-local') +
+      '<button class=primary id=publish>' +
+      (sync.demo ? 'Simulate publish everywhere' : 'Schedule or publish') +
+      '</button>',
+  )
+  if (!sync.demo) {
+    for (let [field, key] of Object.entries({
+      ebCategory: 'category',
+      ebCondition: 'condition',
+      taxonomy: 'taxonomy',
+      maker: 'maker',
+      era: 'era',
+      urls: 'urls',
+      aspects: 'aspects',
+    })) {
+      let v = x.mapping?.[key]
+      if ($(field) && v)
+        $(field).value = key === 'aspects' ? JSON.stringify(v) : Array.isArray(v) ? v.join('\n') : v
+    }
+    box.insertAdjacentHTML(
+      'beforeend',
+      btn('Save publishing fields', () => save({ ...x, mapping: publishingData() }, desk)),
+    )
+  }
+  $('publish').onclick = () =>
+    attempt(async () => {
+      const due = $('due').value ? new Date($('due').value).getTime() : Date.now(),
+        p = publishingData()
+      if (
+        !confirm(
+          (sync.demo ? 'Simulate' : 'Publish') +
+            ' ' +
+            x.available +
+            ' unit(s) of ' +
+            x.title +
+            ' on ' +
+            targets.join(', ') +
+            ' at ' +
+            new Date(due).toLocaleString() +
+            '? ' +
+            (sync.demo ? '' : 'Real fees may apply.'),
+        )
+      )
+        return
+      const form = $('publish')
+      form.disabled = true
+      form.textContent = 'Submitting…'
+      try {
+        await change('publish', { id: x.id, targets, p, due, rev: x.rev })
+        if (form.isConnected) desk(byId(x.id))
+      } finally {
+        form.disabled = false
+        form.textContent = 'Schedule or publish'
+      }
+    })
+}
+function publishFields(targets, x) {
+  const defaults = JSON.parse(localStorage.listingDefaults || '{}')
+  return (
+    (targets.some((k) => ['WooCommerce', 'eBay'].includes(k))
+      ? '<label>Public HTTPS photo links · one per line<textarea id=urls></textarea></label>'
+      : '') +
+    (targets.includes('eBay')
+      ? field('ebCategory', 'eBay leaf category ID', defaults[x.category]?.category) +
+        field(
+          'ebCondition',
+          'Condition code',
+          { new: 'NEW', 'new with tags': 'NEW' }[x.condition.toLowerCase()] || '',
+        ) +
+        field(
+          'aspects',
+          'Item specifics · review before posting',
+          JSON.stringify({
+            ...(x.brand ? { Brand: [x.brand] } : {}),
+            ...(x.size ? { Size: [x.size] } : {}),
+          }),
+        )
+      : '') +
+    (targets.includes('Etsy')
+      ? field('taxonomy', 'Etsy taxonomy ID', defaults[x.category]?.taxonomy) +
+        field('maker', 'Etsy maker code') +
+        field('era', 'Etsy production period')
+      : '') +
+    (x.category
+      ? btn('Remember category mapping', () => {
+          defaults[x.category] = { category: $('ebCategory')?.value, taxonomy: $('taxonomy')?.value }
+          localStorage.listingDefaults = JSON.stringify(defaults)
+          toast('Saved for ' + x.category)
+        })
+      : '')
+  )
+}
+function publishingData() {
+  const v = (id) => $(id)?.value.trim()
+  return {
+    urls: (v('urls') || '').split(/\s+/).filter(Boolean),
+    category: v('ebCategory'),
+    condition: v('ebCondition'),
+    aspects: JSON.parse(v('aspects') || '{}'),
+    taxonomy: v('taxonomy'),
+    maker: v('maker'),
+    era: v('era'),
+  }
+}
+function itemExtras(x) {
+  let s = document.createElement('section')
+  s.innerHTML =
+    '<h2>' +
+    x.available +
+    ' available · ' +
+    esc(x.sku) +
+    '</h2><p>' +
+    esc(x.bin || 'No bin assigned') +
+    ' · ' +
+    esc(x.category) +
+    '</p>' +
+    x.sales
+      .map(
+        (v) =>
+          '<p>' +
+          esc(v.date) +
+          ' · ' +
+          esc(v.market) +
+          ' · ' +
+          v.units +
+          ' × ' +
+          money(v.amount / v.units) +
+          ' ' +
+          (v.reversed ? esc(v.reversed) : v.estimated ? 'Estimate' : 'Confirmed') +
+          '</p>' +
+          (v.reversed
+            ? ''
+            : btn('Review sale', () => sale(x, v.market, v)) +
+              ['Return', 'Cancellation']
+                .map((reason) =>
+                  btn(reason, async () => {
+                    if (
+                      confirm(
+                        reason +
+                          ' restores ' +
+                          v.units +
+                          ' unit(s) locally. Check all listings before reselling.',
+                      )
+                    ) {
+                      await change('reverse', { id: x.id, key: v.key, p: { reason }, rev: x.rev })
+                      desk(byId(x.id))
+                    }
+                  }),
+                )
+                .join('')),
+      )
+      .join('')
+  $('app').querySelector('footer').before(s)
+}
+function sale(x, source, s) {
+  actions = []
+  s = s || {}
+  page(
+    '<h1>' +
+      (s.key ? 'Review sale' : 'Record sale') +
+      '</h1><form id=form><section><h2>' +
+      esc(x.title) +
+      '</h2><label>Sold on <select id=market required ' +
+      (s.key ? 'disabled' : '') +
+      '><option value="">Choose marketplace</option>' +
+      x.sites
+        .map((m) => '<option ' + (source === m ? 'selected' : '') + '>' + m + '</option>')
+        .join('') +
+      '</select></label>' +
+      field('date', 'Sale date', s.date || localDate(), 'date', true) +
+      '<div class=row>' +
+      field('units', 'Units sold', s.units || 1, 'number', true) +
+      field(
+        'amount',
+        'Total sale price ($)',
+        s.amount ?? x.prices?.[source] ?? x.price,
+        'number',
+        true,
+      ) +
+      '</div><div class=row>' +
+      field('fees', 'Fees ($)', s.fees ?? s.expenses ?? 0, 'number', true) +
+      field('shipping', 'Shipping ($)', s.shipping ?? 0, 'number', true) +
+      field('packaging', 'Packaging ($)', s.packaging ?? 0, 'number', true) +
+      '</div><label><input type=checkbox id=estimated ' +
+      (s.estimated ? 'checked' : '') +
+      '>Amounts are estimates</label><p>Item cost per unit ' +
+      money(s.cost ?? x.cost) +
+      '</p><button class=primary>Save sale</button> ' +
+      btn('Cancel', () => desk(x)) +
+      '</section></form>',
+  )
+  $('units').step = 1
+  $('units').min = 1
+  $('units').max = s.units || x.available
+  $('units').disabled = !!s.key
+  $('form').oninput = () => (dirty = true)
+  $('form').onsubmit = (e) => {
+    e.preventDefault()
+    attempt(async () => {
+      let p = { date: $('date').value, estimated: $('estimated').checked }
+      for (let n of ['fees', 'shipping', 'packaging', 'units', 'amount']) p[n] = +$(n).value
+      if (
+        !s.key &&
+        sync.prefs.remove &&
+        x.available === p.units &&
+        !confirm('Confirm payment and allow removal of the other connected listings?')
+      )
+        return
+      await change(s.key ? 'finalize' : 'sale', {
+        id: x.id,
+        market: $('market').value,
+        rev: x.rev,
+        key: s.key,
+        p,
+      })
+      desk(byId(x.id))
+    })
+  }
 }

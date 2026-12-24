@@ -1,41 +1,389 @@
-const $=id=>document.getElementById(id),ext=location.protocol==='chrome-extension:',markets={'WooCommerce':'','Poshmark':'poshmark.com/create-listing','eBay':'www.ebay.com/sl/sell','Mercari':'www.mercari.com/sell/','Depop':'www.depop.com/products/create/','Facebook Marketplace':'www.facebook.com/marketplace/create/item','Etsy':'www.etsy.com/your/shops/me/tools/listings','Vinted':'www.vinted.com/items/new','Grailed':'www.grailed.com/sell','OfferUp':'offerup.com','Craigslist':'post.craigslist.org','Other':''}
-const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),money=n=>n.toLocaleString('en-US',{style:'currency',currency:'USD'}), btn=(s,f,c='')=>'<button type=button class="'+c+'" data-i="'+(actions.push(f)-1)+'">'+esc(s)+'</button>'
-let db,items=[],actions=[],dirty=false,timer
-function toast(t){$('toast').textContent=t;clearTimeout(timer);timer=setTimeout(()=>$('toast').textContent='',4000)}
-function page(html){closeBrowser();$('app').innerHTML=html+'<footer>Stored on this computer · USD · Back up your inventory regularly.</footer>';dirty=false;scrollTo(0,0)}
-$('app').onclick=e=>{if(e.target.dataset.i)actions[e.target.dataset.i]()}
-function go(f){if(!dirty||confirm('Discard unsaved changes?'))f()}
-onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=true}}
-$('home').onclick=()=>go(homePage);$('analytics').onclick=()=>go(stats);$('add').onclick=()=>go(()=>edit())
-const req=indexedDB.open('ListingDesk',1)
-req.onupgradeneeded=()=>req.result.createObjectStore('items',{keyPath:'id'})
-req.onerror=()=>alert('Browser storage unavailable. Try a regular Chrome window.')
-req.onsuccess=()=>{db=req.result;refresh()}
-function refresh(){let r=db.transaction('items').objectStore('items').getAll();r.onsuccess=()=>{items=r.result.reverse();if(window.ready)homePage();else window.addEventListener("load",initPlus,{once:true});if(!window.ready&&document.readyState==="complete")initPlus()}}
-function save(x,next=homePage){let tx=db.transaction('items','readwrite');tx.objectStore('items').put(x);tx.oncomplete=()=>{items=[x,...items.filter(y=>y.id!==x.id)];next(x)};tx.onabort=()=>alert('Save failed. Check browser storage space.')}
-function download(data,name){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
-function homePage(){
-if(!window.ready)return;
-actions=[];items.forEach(reconcile);page('<h1>Inventory</h1><nav><input class=grow id=q placeholder="Search titles or SKU"><select id=filter><option>All items</option><option>Draft</option><option>Listed</option><option>Sold</option></select>'+btn('Back up',()=>download(JSON.stringify(items),'ListingDesk.json'))+btn('Import backup',()=>$('import').click())+'<input hidden type=file id=import accept=".json"></nav><div id=list></div>')
-$('import').onchange=async e=>{try{let data=JSON.parse(await e.target.files[0].text());if(!Array.isArray(data)||!data.every(x=>Number.isSafeInteger(x.id)&&typeof x.title==='string'&&Array.isArray(x.photos)&&x.photos.every(p=>/^data:image\/(jpeg|png|webp);base64,[a-z0-9+/=]+$/i.test(p))&&[...x.sites,...x.live].every(m=>Object.hasOwn(markets,m))&&Number.isFinite(x.price)&&Number.isFinite(x.cost)&&(!x.sale||[x.sale.amount,x.sale.expenses].every(Number.isFinite))))throw Error();if(!confirm('Import '+data.length+' items? Matching IDs will be overwritten.'))return;let tx=db.transaction('items','readwrite');data.forEach(x=>tx.objectStore('items').put(x));tx.oncomplete=refresh;tx.onabort=()=>alert('Import failed')}catch{alert('Choose a Listing Desk backup.')}}
-function show(){actions.length=2;$('list').innerHTML=items.filter(x=>[statusOf(x),'All items'].includes($('filter').value)&&(x.title+' '+x.sku).toLowerCase().includes($('q').value.toLowerCase())).map(x=>'<article class=row>'+photo(x)+'<div class=grow><small>'+statusOf(x)+' · '+money(x.sale?.amount??x.price)+' · '+esc(x.sku)+'</small><h2>'+esc(x.title)+'</h2>'+x.live.length+' active · '+x.sites.length+' selected</div>'+btn(x.sale?'Sale details':'Cross-list',()=>desk(x),'primary')+'</article>').join('')||(items.length?'No matching items.':'<section><h2>One item, multiple marketplaces</h2><p>Write the details once, then work through each marketplace and track the sale.</p>'+btn('Create first listing',()=>edit(),'primary')+'</section>')}
-$('q').oninput=$('filter').onchange=show;show();dashboard()}
-const statusOf=x=>sync.jobs[x.id]?.sold&&!x.sale?'Sold':x.sale?'Sold':x.live.length?'Listed':'Draft',photo=x=>x.photos.length?'<img alt="" src="'+x.photos[0]+'">':''
-function field(id,label,v='',type='text',required=false){return '<label>'+label+'<input id="'+id+'" type="'+type+'" value="'+esc(v)+'" '+(required?'required ':'')+(type==='number'?'min=0 step=.01':'')+'></label>'}
-function edit(x={sites:[],live:[],photos:[]}){actions=[];let pics=x.photos.slice()
-page('<h1>'+ (x.id?'Edit listing':'New listing')+'</h1><form id=form class=grid><section><h2>Item details</h2><div class=row id=pics></div><label>Photos<input type=file multiple accept="image/*" id=files></label>'+field('title','Title',x.title,'text',true)+'<div class=row>'+field('brand','Brand',x.brand)+field('size','Size',x.size)+'</div>'+field('condition','Condition',x.condition)+'<label>Description<textarea id=desc rows=5>'+esc(x.desc)+'</textarea></label><div class=row>'+field('price','Asking price ($)',x.price,'number',true)+field('cost','Item cost ($)',x.cost??0,'number',true)+'</div>'+field('sku','SKU or bin',x.sku)+'</section><section><h2>Where to sell</h2>'+btn('Select all',()=>{document.querySelectorAll('[name=site]').forEach(c=>c.checked=true);dirty=true})+Object.keys(markets).map(m=>'<label class=market><input name=site type=checkbox value="'+m+'" '+(x.sites.includes(m)?'checked ':'')+(sync.jobs[x.id]||x.live.includes(m)||x.sale?.market===m?'disabled':'')+'>'+m+'</label>').join('')+'<button class=primary id=save>Save & continue</button></section></form>')
-addAI();function render(){ $('pics').innerHTML=pics.map((p,i)=>'<figure><img src="'+p+'">'+btn('Remove',()=>{pics.splice(i,1);dirty=true;render()})+'</figure>').join('')}render()
-$('form').oninput=()=>dirty=true
-$('files').onchange=async e=>{let form=$('form');$('save').disabled=true;try{for(let file of e.target.files){let im=await createImageBitmap(file);if(form!==$('form'))return;let c=document.createElement('canvas'),r=Math.min(1,1800/Math.max(im.width,im.height));c.width=im.width*r;c.height=im.height*r;c.getContext('2d').drawImage(im,0,0,c.width,c.height);pics.push(c.toDataURL('image/jpeg',.9));im.close();render()}}catch{toast('Could not read a photo. Try JPEG or PNG.')}finally{if(form===$('form')){$('save').disabled=false;e.target.value=''}}}
-$('form').onsubmit=e=>{e.preventDefault();let sites=Array.from(document.querySelectorAll('[name=site]:checked'),c=>c.value);if(sync.jobs[x.id])sites=x.sites;if(!sites.length||!$('title').value.trim())return toast('Add a title and select a marketplace.');let y={...x,id:x.id||Date.now(),sites,photos:pics,price:+$('price').value,cost:+$('cost').value};for(let k of ['title','brand','size','condition','desc','sku'])y[k]=$(k).value.trim();save(y,desk)}}
-function details(x){return [x.desc,...['brand','size','condition'].filter(k=>x[k]).map(k=>k[0].toUpperCase()+k.slice(1)+': '+x[k])].filter(Boolean).join('\n')}
-function desk(x){actions=[];reconcile(x);let d=details(x)
-const copy=(label,value)=>btn('Copy '+label,async()=>{try{await navigator.clipboard.writeText(value);toast('Copied '+label)}catch{toast('Select and copy the text manually.')}})
-page('<h1 style="overflow-wrap:anywhere">'+esc(x.title)+'</h1><nav>'+btn('Edit',()=>edit(x))+btn(x.sale?'Edit sale':'Record sale',()=>sale(x),'primary')+btn('Delete',()=>{if(sync.jobs[x.id])return toast('Keep this record for order monitoring.');if(confirm('Delete this local record? Online listings will stay up.')){let tx=db.transaction('items','readwrite');tx.objectStore('items').delete(x.id);tx.oncomplete=refresh}})+'</nav>'+(x.sale?'<aside>Sold on '+esc(x.sale.market)+' for '+money(x.sale.amount)+' · Profit '+money(profit(x))+(x.live.length?' · Remove remaining listings on each site to prevent another sale.':'')+'</aside>':'')+'<div class=grid><section><h2>'+money(x.price)+' asking price</h2><div class=row>'+x.photos.map((p,i)=>'<figure><img src="'+p+'"><a download="photo-'+(i+1)+'.jpg" href="'+p+'">Save photo</a></figure>').join('')+'</div><pre>'+esc(d)+'</pre><div class=row>'+copy('title',x.title)+copy('price',String(x.price))+copy('description',d)+copy('all',[x.title,money(x.price),d].join('\n'))+'</div></section><section><h2>Marketplaces</h2><p>'+(ext?'Open a site here, then click the extension on the listing form to fill common fields. ':'Open each site and paste the details. ')+'Add photos, review and publish there. Check off live listings here manually.</p>'+x.sites.filter(m=>!assisted.includes(m)&&!sync.jobs[x.id]?.links[m]).map(m=>'<div class="row market"><b class=grow>'+m+'</b>'+(!x.sale&&!sync.jobs[x.id]?.sold&&markets[m]?btn('Open ↗',async()=>{if(ext)await chrome.storage.local.set({draft:{title:x.title,description:d,price:String(x.price),host:markets[m].split('/')[0],market:m}});window.open('https://'+markets[m],'_blank','noopener')},'primary'):'')+(x.live.includes(m)?btn('✓ Live',()=>{if(confirm('Mark as removed locally? This does not remove the online listing.'))save({...x,live:x.live.filter(v=>v!==m)},desk)}):x.sale||sync.jobs[x.id]?.sold?'Inactive':btn('Mark live',()=>save({...x,live:[...x.live,m],ever:[...new Set([...(x.ever||[]),m])]},desk)))+'</div>').join('')+'</section></div>');panel(x);assist(x);desktopItem(x)}
-function sale(x,source){actions=[];let s=x.sale||{market:source||sync.jobs[x.id]?.sold,date:sync.jobs[x.id]?.date},now=new Date();page('<h1>Record sale</h1><form id=form><section><h2>'+esc(x.title)+'</h2><label>Sold on <select id=market required><option value="">Choose marketplace</option>'+x.sites.map(m=>'<option '+(s.market===m?'selected':'')+'>'+m+'</option>').join('')+'</select></label>'+field('date','Sale date',s.date||new Date(+now-now.getTimezoneOffset()*60000).toISOString().slice(0,10),'date',true)+field('amount','Sale price ($)',s.amount??x.price,'number',true)+field('expenses','Fees, shipping and other selling costs ($)',s.expenses??0,'number',true)+'<p>Item cost of '+money(x.cost)+' will also be deducted.</p><div class=row><button class=primary>Save sale</button>'+btn('Cancel',()=>desk(x))+(x.sale&&!sync.jobs[x.id]?btn('Undo sale',()=>{if(confirm('Remove sale and keep sold site inactive?'))save({...x,sale:null},desk)}):'')+'</div></section></form>');$('form').oninput=()=>dirty=true;$('form').onsubmit=e=>{e.preventDefault();let market=$('market').value;record(x,market,()=>save({...x,sale:{market,date:$('date').value,amount:+$('amount').value,expenses:+$('expenses').value},live:x.live.filter(m=>m!==market),ever:[...new Set([...(x.ever||[]),market])]},desk))}}
-const profit=x=>x.sale.amount-x.cost-x.sale.expenses,sum=(a,f)=>a.reduce((n,x)=>n+f(x),0)
-function stats(){actions=[];items.forEach(reconcile);let sold=items.filter(x=>x.sale),active=items.filter(x=>!x.sale&&!sync.jobs[x.id]?.sold&&x.live.length),months=[...new Set(sold.map(x=>x.sale.date.slice(0,7)))].sort().reverse()
-page('<h1>Analytics</h1><p>Only finalized sales are included. Check inventory for sales awaiting amounts.</p><section><h2>Inventory today</h2>'+active.length+' listed items · '+money(sum(active,x=>x.price))+' asking value · '+items.filter(x=>statusOf(x)==='Draft').length+' drafts · '+sold.filter(x=>x.live.length).length+' sold items still listed elsewhere</section><label>Sales period <select id=period><option value="">All time</option>'+months.map(m=>'<option>'+esc(m)+'</option>').join('')+'</select></label><div id=report></div>')
-function report(){let a=sold.filter(x=>x.sale.date.startsWith($('period').value)),rev=sum(a,x=>x.sale.amount),net=sum(a,profit)
-$('report').innerHTML='<section><div class=row>'+[['Items sold',a.length],['Revenue',money(rev)],['Profit',money(net)],['Margin',rev?(net/rev*100).toFixed(1)+'%':'—']].map(([k,v])=>'<div class=grow><small>'+k+'</small><h2>'+v+'</h2></div>').join('')+'</div><p>Profit deducts '+money(sum(a,x=>x.cost))+' in item costs and '+money(sum(a,x=>x.sale.expenses))+' in selling costs.</p></section><section><h2>Revenue by marketplace</h2>'+(a.length?Object.keys(markets).map(m=>[m,a.filter(x=>x.sale.market===m)]).filter(r=>r[1].length).sort((a,b)=>sum(b[1],x=>x.sale.amount)-sum(a[1],x=>x.sale.amount)).map(([m,b])=>{let v=sum(b,x=>x.sale.amount);return '<b>'+m+'</b> · '+b.length+' sold · '+money(v)+' revenue · '+money(sum(b,profit))+' profit<div style="background:#edf1ea;margin:8px 0 20px;border-radius:8px"><div style="background:#258063;height:12px;border-radius:8px;width:'+(rev?v/rev*100:0)+'%"></div></div>'}).join(''):'Record a sale to see marketplace results.')+'</section>'+a.sort((x,y)=>y.sale.date.localeCompare(x.sale.date)).map(x=>'<article class=row><div class=grow>'+esc(x.sale.date)+' · '+esc(x.sale.market)+'<br><b>'+esc(x.title)+'</b></div>'+money(profit(x))+' profit '+btn('View',()=>desk(x))+'</article>').join('')}
-$('period').onchange=report;report()}
+const $ = (id) => document.getElementById(id),
+  markets = {
+    WooCommerce: '',
+    Poshmark: 'poshmark.com/create-listing',
+    eBay: 'www.ebay.com/sl/sell',
+    Mercari: 'www.mercari.com/sell/',
+    Depop: 'www.depop.com/products/create/',
+    'Facebook Marketplace': 'www.facebook.com/marketplace/create/item',
+    Etsy: 'www.etsy.com/your/shops/me/tools/listings',
+    Vinted: 'www.vinted.com/items/new',
+    Grailed: 'www.grailed.com/sell',
+    OfferUp: 'offerup.com',
+    Craigslist: 'post.craigslist.org',
+    Other: '',
+  }
+const esc = (s) =>
+    String(s ?? '')
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('"', '&quot;'),
+  money = (n) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' }),
+  btn = (s, f, c = '') =>
+    '<button type=button class="' +
+    c +
+    '" data-i="' +
+    (actions.push(f) - 1) +
+    '">' +
+    esc(s) +
+    '</button>'
+let db,
+  items = [],
+  actions = [],
+  dirty = false,
+  timer
+function toast(t) {
+  $('toast').textContent = t
+  clearTimeout(timer)
+  timer = setTimeout(() => ($('toast').textContent = ''), 4000)
+}
+function page(html) {
+  closeBrowser()
+  window.scrollTo(0, 0)
+  $('app').innerHTML =
+    html + '<footer>Stored on this computer · USD · Back up your inventory regularly.</footer>'
+  dirty = false
+  scrollTo(0, 0)
+}
+$('app').onclick = (e) => {
+  if (e.target.dataset.i) attempt(actions[e.target.dataset.i])
+}
+function go(f) {
+  if (!dirty || confirm('Leave this form? Only saved changes will remain.')) attempt(f)
+}
+onbeforeunload = (e) => {
+  if (dirty && !confirm('Close with unsaved changes?')) {
+    e.preventDefault()
+    e.returnValue = true
+  }
+}
+function download(data, name) {
+  let a = document.createElement('a')
+  a.href = URL.createObjectURL(
+    new Blob([data], { type: name.endsWith('.csv') ? 'text/csv' : 'application/json' }),
+  )
+  a.download = name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+}
+const statusOf = (x) =>
+    sync.jobs[x.id]?.sold && !x.sale ? 'Sold' : x.sale ? 'Sold' : x.live.length ? 'Listed' : 'Draft',
+  photo = (x) => (x.photos.length ? '<img alt="" src="' + x.photos[0] + '">' : '')
+function field(id, label, v = '', type = 'text', required = false) {
+  return (
+    '<label>' +
+    label +
+    '<input id="' +
+    id +
+    '" type="' +
+    type +
+    '" value="' +
+    esc(v) +
+    '" ' +
+    (required ? 'required ' : '') +
+    (type === 'number' ? 'min=0 step=.01' : '') +
+    '></label>'
+  )
+}
+function edit(x = { sites: [], live: [], photos: [] }) {
+  actions = []
+  let pics = x.photos.slice()
+  page(
+    '<h1>' +
+      (x.id ? 'Edit listing' : 'New listing') +
+      '</h1><form id=form class=grid><section><h2>Item details</h2><div class=row id=pics></div><label>Photos<input type=file multiple accept="image/*" id=files></label>' +
+      field('title', 'Title', x.title, 'text', true) +
+      '<div class=row>' +
+      field('brand', 'Brand', x.brand) +
+      field('size', 'Size', x.size) +
+      '</div>' +
+      field('condition', 'Condition', x.condition) +
+      '<label>Description<textarea id=desc rows=5>' +
+      esc(x.desc) +
+      '</textarea></label><div class=row>' +
+      field('price', 'Asking price ($)', x.price, 'number', true) +
+      field('cost', 'Item cost ($)', x.cost ?? 0, 'number', true) +
+      '</div>' +
+      field('sku', 'SKU · blank generates one', x.sku) +
+      field('bin', 'Storage bin', x.bin) +
+      field('quantity', 'Units in stock including sold units', x.quantity ?? 1, 'number', true) +
+      field('category', 'Category', x.category) +
+      field('shipping', 'Shipping instructions', x.shipping) +
+      field('color', 'Color', x.color) +
+      field('style', 'Style', x.style) +
+      field('keywords', 'Keywords', x.keywords) +
+      '</section><section><h2>Where to sell</h2>' +
+      btn('Select all', () => {
+        document.querySelectorAll('[name=site]').forEach((c) => {
+          if (!c.disabled) c.checked = true
+        })
+        draft()
+      }) +
+      Object.keys(markets)
+        .map(
+          (m) =>
+            '<label class=market><input name=site type=checkbox value="' +
+            m +
+            '" ' +
+            (x.sites.includes(m) ? 'checked ' : '') +
+            (x.live.includes(m) || sync.jobs[x.id]?.links[m] || x.sale?.market === m ? 'disabled' : '') +
+            '>' +
+            m +
+            '</label>',
+        )
+        .join('') +
+      '<button class=primary id=save>Save & continue</button></section></form>',
+  )
+  function render() {
+    $('pics').innerHTML = pics
+      .map(
+        (p, i) =>
+          '<figure><img src="' +
+          p +
+          '">' +
+          btn('Move first', () => {
+            pics.unshift(...pics.splice(i, 1))
+            render()
+            draft()
+          }) +
+          btn('Crop', () =>
+            cropPhoto(pics, i, () => {
+              render()
+              draft()
+            }),
+          ) +
+          btn('Remove', () => {
+            pics.splice(i, 1)
+            render()
+            draft()
+          }) +
+          '</figure>',
+      )
+      .join('')
+  }
+  render()
+  const form = $('form'),
+    key = x.id || Date.now()
+  $('quantity').step = '1'
+  $('quantity').min = '1'
+  function values() {
+    let y = {
+      ...x,
+      sites: [...form.querySelectorAll('[name=site]:checked')].map((e) => e.value),
+      photos: pics,
+      price: +$('price').value,
+      cost: +$('cost').value,
+      quantity: +$('quantity').value,
+    }
+    for (let k of [
+      'title',
+      'brand',
+      'size',
+      'condition',
+      'desc',
+      'sku',
+      'bin',
+      'category',
+      'shipping',
+      'color',
+      'style',
+      'keywords',
+    ])
+      y[k] = $(k).value.trim()
+    if ($('override0'))
+      y.prices = Object.fromEntries(
+        Object.keys(markets)
+          .map((m, i) => [m, +$('override' + i).value])
+          .filter(([, v]) => v),
+      )
+    y.size = normalizeSize(y.size)
+    y.brand = y.brand.replace(/\s+/g, ' ')
+    return y
+  }
+  let debounce
+  function draft() {
+    dirty = true
+    clearTimeout(debounce)
+    debounce = setTimeout(async () => {
+      if (form.isConnected && dirty) {
+        try {
+          await request('draft', { x: values() })
+        } catch {
+          toast('Draft could not be saved.')
+          return
+        }
+        if (form.isConnected) $('draftNote').textContent = 'Draft saved on this computer'
+      }
+    }, 350)
+  }
+  form.oninput = draft
+  editorTools(values, draft)
+  $('files').onchange = async (e) => {
+    let form = $('form')
+    $('save').disabled = true
+    try {
+      for (let file of e.target.files) {
+        let im = await createImageBitmap(file)
+        if (form !== $('form')) return
+        let c = document.createElement('canvas'),
+          r = Math.min(1, 1800 / Math.max(im.width, im.height))
+        c.width = im.width * r
+        c.height = im.height * r
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height)
+        pics.push(c.toDataURL('image/jpeg', 0.9))
+        im.close()
+        render()
+        draft()
+      }
+    } catch {
+      toast('Could not read a photo. Try JPEG or PNG.')
+    } finally {
+      if (form === $('form')) {
+        $('save').disabled = false
+        e.target.value = ''
+      }
+    }
+  }
+  form.onsubmit = (e) => {
+    e.preventDefault()
+    attempt(async () => {
+      const y = { ...values(), id: key }
+      if (x.unknownCost) y.unknownCost = false
+      if (!y.sites.length || !y.title) throw Error('Add a title and select a marketplace.')
+      if (
+        items.some(
+          (i) => i.id !== key && i.available && i.title.toLowerCase() === y.title.toLowerCase(),
+        ) &&
+        !confirm('Another available item has this title. Save as a separate item?')
+      )
+        return
+      clearTimeout(debounce)
+      $('save').disabled = true
+      try {
+        await change('save', { rows: [y] })
+        await request('draft', { x: null })
+        desk(byId(key))
+      } finally {
+        if (form.isConnected) $('save').disabled = false
+      }
+    })
+  }
+}
+function details(x) {
+  return [
+    x.desc,
+    ...['brand', 'size', 'condition', 'color', 'style', 'shipping']
+      .filter((k) => x[k])
+      .map((k) => k[0].toUpperCase() + k.slice(1) + ': ' + x[k]),
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+function desk(x) {
+  actions = []
+  reconcile(x)
+  let d = details(x)
+  const copy = (label, value) =>
+    btn('Copy ' + label, async () => {
+      try {
+        await navigator.clipboard.writeText(value)
+        toast('Copied ' + label)
+      } catch {
+        toast('Select and copy the text manually.')
+      }
+    })
+  page(
+    '<h1 style="overflow-wrap:anywhere">' +
+      esc(x.title) +
+      '</h1><nav>' +
+      btn('Edit', () => edit(x)) +
+      (x.available ? btn('Record sale', () => sale(x), 'primary') : '') +
+      btn('Delete', () => {
+        if (sync.jobs[x.id]) return toast('Keep this record for order monitoring.')
+        if (confirm('Delete this local record? Online listings will stay up.')) {
+          return change('delete', { id: x.id }).then(homePage)
+        }
+      }) +
+      '</nav>' +
+      (x.sale
+        ? '<aside>Sold on ' +
+          esc(x.sale.market) +
+          ' for ' +
+          money(x.sale.amount) +
+          ' · ' +
+          (x.sale.estimated ? 'Estimated profit ' : 'Profit ') +
+          money(net(x.sale)) +
+          (x.live.length ? ' · Remove remaining listings on each site to prevent another sale.' : '') +
+          '</aside>'
+        : '') +
+      '<div class=grid><section><h2>' +
+      money(x.price) +
+      ' asking price</h2><div class=row>' +
+      x.photos
+        .map(
+          (p, i) =>
+            '<figure><img src="' +
+            p +
+            '"><a download="photo-' +
+            (i + 1) +
+            '.jpg" href="' +
+            p +
+            '">Save photo</a></figure>',
+        )
+        .join('') +
+      '</div><pre>' +
+      esc(d) +
+      '</pre><div class=row>' +
+      copy('title', x.title) +
+      copy('price', String(x.price)) +
+      copy('description', d) +
+      copy('all', [x.title, money(x.price), d].join('\n')) +
+      '</div></section><section><h2>Marketplaces</h2><p>Open each site and paste the details. Add photos, review and publish there. Check off live listings here manually.</p>' +
+      x.sites
+        .filter(
+          (m) =>
+            !assisted.includes(m) &&
+            !sync.jobs[x.id]?.links[m] &&
+            (!sync.enabled.includes(m) || x.live.includes(m)),
+        )
+        .map(
+          (m) =>
+            '<div class="row market"><b class=grow>' +
+            m +
+            '</b>' +
+            (!x.sale && !sync.jobs[x.id]?.sold && markets[m]
+              ? btn(
+                  'Open ↗',
+                  async () => {
+                    window.open('https://' + markets[m], '_blank', 'noopener')
+                  },
+                  'primary',
+                )
+              : '') +
+            (x.live.includes(m)
+              ? btn('✓ Live', () => {
+                  if (confirm('Mark as removed locally? This does not remove the online listing.'))
+                    return save({ ...x, live: x.live.filter((v) => v !== m) }, desk)
+                })
+              : x.sale || sync.jobs[x.id]?.sold
+                ? 'Inactive'
+                : btn('Mark live', () =>
+                    save(
+                      { ...x, live: [...x.live, m], ever: [...new Set([...(x.ever || []), m])] },
+                      desk,
+                    ),
+                  )) +
+            '</div>',
+        )
+        .join('') +
+      '</section></div>',
+  )
+  if (!$('app').querySelector('.grid section:nth-child(2) .market')) {
+    $('app').querySelector('.grid section:nth-child(2)').remove()
+    $('app').querySelector('.grid').style.display = 'block'
+  }
+  panel(x)
+  assist(x)
+  desktopItem(x)
+  itemExtras(x)
+}
