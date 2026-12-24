@@ -1,0 +1,69 @@
+name: Desktop release
+on:
+  push:
+    branches: [main]
+    paths: [package.json, .github/workflows/release.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.repository == 'Clank50AE/listing-desk' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist -- --x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.os }}
+          if-no-files-found: error
+          path: |
+            dist/*.AppImage
+            dist/*.exe
+            dist/*.blockmap
+            dist/latest*.yml
+  release:
+    runs-on: ubuntu-latest
+    needs: build
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: installers
+      - name: Publish complete stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          version=$(node -p "require('./package.json').version")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test -s "installers/Listing-Desk-Setup-$version.exe"
+          test -s "installers/Listing-Desk-$version-x86_64.AppImage"
+          test -s installers/latest.yml
+          test -s installers/latest-linux.yml
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "Release already exists. Bump the package version for a new build."
+            exit 0
+          fi
+          gh release create "v$version" installers/* --target "$GITHUB_SHA" --title "Listing Desk $version" --notes "Install the Windows Setup executable or run the Linux x86_64 AppImage. Updates download at startup and install on normal exit. These builds are unsigned. Marketplace automation is experimental. Review the setup guide before enabling real accounts."
