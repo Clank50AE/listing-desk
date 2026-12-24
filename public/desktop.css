@@ -257,3 +257,24 @@ a:focus-visible {
     margin: 24px 4%;
   }
 }
+#sidebar .run-header {
+  border-bottom: 1px solid #b9d2c7;
+  padding-bottom: 8px;
+  margin-bottom: 12px;
+}
+#sidebar #transfer {
+  background: #e0f1eb;
+  margin-top: 10px;
+}
+#quickField {
+  display: block;
+  font-size: 18px;
+}
+#sidebar #transfer p { margin: 6px 0; }
+#sidebar #linkPage:disabled { opacity: .55; }
+#sidebar #fillBox {background:#e0f1eb;margin-top:10px}
+#fillBox label {display:flex;align-items:center;gap:6px}
+#fillBox p {font-size:14px;margin:8px 0}
+#fillBox #fillListing {width:100%;margin:8px 0 0}
+#fillReport {white-space:pre-line;overflow-wrap:anywhere}
+#fillReport:empty {display:none}

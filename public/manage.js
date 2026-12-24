@@ -2,7 +2,8 @@ const when = (t) => (t ? new Date(t).toLocaleString() : 'Never')
 const todo = (x) =>
   x.available > 0 && x.sites.some((m) => !x.live.includes(m) && !sync.jobs[x.id]?.links[m])
 const net = (s) => s.amount - s.expenses - s.cost * s.units
-const sales = () => items.flatMap((x) => x.sales.filter((s) => !s.reversed).map((s) => ({ ...s, x })))
+const sales = () =>
+  items.flatMap((x) => x.sales.filter((s) => !s.reversed).map((s) => ({ ...s, x })))
 const total = (rows, fn) => rows.reduce((a, b) => a + fn(b), 0)
 const cards = (values) =>
   '<div class=cards>' +
@@ -52,6 +53,7 @@ function overview() {
     )
       alerts.push(btn(x.title + ' · ' + (j?.conflict || 'Review listing status'), () => desk(x)))
   }
+  const remaining = items.filter((x) => listingTools.pending(x, sync.jobs[x.id]).length)
   const review = sync.queue.filter((t) => t.status === 'review').length
   if (review) alerts.push(btn(review + ' tasks need review', center))
   for (const [id, j] of Object.entries(sync.jobs))
@@ -76,6 +78,7 @@ function overview() {
       '</span></div>' +
       btn('Manage automation', center) +
       '</section>' +
+      browserRuns.controls() +
       cards([
         ['Sales today', month.filter((s) => s.date === day).length],
         ['Revenue this month', money(total(month, (s) => s.amount))],
@@ -85,6 +88,13 @@ function overview() {
         ],
         ['Active listings', total(items, (x) => x.live.length)],
       ]) +
+      (remaining.length
+        ? '<section class="row monitor"><div class=grow><h2>Sold · still listed</h2><p>' +
+          remaining.reduce((n, x) => n + listingTools.pending(x, sync.jobs[x.id]).length, 0) +
+          ' listings need removal. Check each site before confirming.</p></div>' +
+          btn('Review removals', removalPage, 'primary') +
+          '</section>'
+        : '') +
       (alerts.length ? '<aside><h2>Needs attention</h2>' + alerts.join(' ') + '</aside>' : '') +
       '<div class=grid><section><div class=row><h2 class=grow>Ready to cross-list · ' +
       items.filter(todo).length +
@@ -122,9 +132,12 @@ function homePage(only = false) {
       btn('Import CSV', () => importCSV()) +
       btn('Export CSV', inventoryCSV) +
       btn('Bulk tools', bulk) +
-      '</nav><div class=row><label><input type=checkbox id=pick> Select visible</label>' +
+      '</nav>' +
+      browserRuns.controls() +
+      '<div class=row><label><input type=checkbox id=pick> Select visible</label>' +
       btn('Edit selected', () => mass(checked())) +
       btn('Cross-list selected', () => massPublish(checked())) +
+      (sync.demo ? '' : btn('Queue in browser', () => browserRuns.start(checked()), 'primary')) +
       '</div><div id=list></div>',
   )
   const base = actions.length
@@ -151,12 +164,45 @@ function homePage(only = false) {
             '</div></div>',
         )
         .join('') ||
-      '<section><h2>No matching items</h2>' + btn('Create first listing', () => edit()) + '</section>'
+      '<section><h2>No matching items</h2>' +
+        btn('Create first listing', () => edit()) +
+        '</section>'
   }
   $('pick').onchange = () =>
     document.querySelectorAll('.pick').forEach((c) => (c.checked = $('pick').checked))
   $('q').oninput = $('filter').onchange = show
   show()
+}
+function removalPage() {
+  actions = []
+  const rows = items.filter((x) => listingTools.pending(x, sync.jobs[x.id]).length)
+  page(
+    '<h1>Sold · still listed</h1><p>Open each listing and remove it on the marketplace. Confirm only after checking the result. Missing or ambiguous links need manual review.</p>' +
+      (rows.length && !sync.demo
+        ? btn('Queue all removals', () => browserRuns.start(rows, true), 'primary')
+        : '') +
+      (rows
+        .map(
+          (x) =>
+            '<article class=row>' +
+            photo(x) +
+            '<div class=grow><h2>' +
+            esc(x.title) +
+            '</h2><small>' +
+            esc(x.sku) +
+            ' · Sold on ' +
+            esc(x.sale.market) +
+            '</small><p>' +
+            esc(listingTools.pending(x, sync.jobs[x.id]).join(' · ')) +
+            '</p></div>' +
+            btn('Details', () => desk(x)) +
+            (removals(x).length
+              ? btn('Open linked listings', () => openRemovals(x), 'primary')
+              : '') +
+            '</article>',
+        )
+        .join('') || '<p>No pending removals.</p>'),
+  )
 }
 function crossList() {
   homePage(true)
@@ -193,7 +239,8 @@ function massPublish(rows) {
   actions = []
   let choices = sync.enabled.filter((k) =>
     rows.every(
-      (x) => x.sites.includes(k) && !x.live.includes(k) && !sync.jobs[x.id]?.links[k] && x.available,
+      (x) =>
+        x.sites.includes(k) && !x.live.includes(k) && !sync.jobs[x.id]?.links[k] && x.available,
     ),
   )
   page(
@@ -208,7 +255,10 @@ function massPublish(rows) {
       (choices.length
         ? field('due', 'Schedule locally', '', 'datetime-local') +
           btn('Review batch', async () => {
-            let targets = Array.from(document.querySelectorAll('[name=dest]:checked'), (e) => e.value)
+            let targets = Array.from(
+              document.querySelectorAll('[name=dest]:checked'),
+              (e) => e.value,
+            )
             if (!targets.length) throw Error('Select a store.')
             if (!sync.demo && rows.some((x) => !x.mapping))
               throw Error('Save the publishing fields on each item first.')
@@ -278,7 +328,8 @@ async function center() {
         'Save settings',
         async () => {
           let values = { interval: +$('interval').value, limit: +$('limit').value }
-          for (let k of ['monitor', 'audit', 'imports', 'remove', 'background']) values[k] = $(k).checked
+          for (let k of ['monitor', 'audit', 'imports', 'remove', 'background'])
+            values[k] = $(k).checked
           if (
             values.imports &&
             !sync.prefs.imports &&
@@ -450,7 +501,9 @@ function settingsPage() {
     '<h1>Settings & backups</h1><section><h2>' +
       (sync.demo ? 'Practice' : 'Live') +
       ' mode</h2><p>Keep live and practice records separate. Website actions are always real.</p>' +
-      btn('Switch to ' + (sync.demo ? 'live' : 'practice') + ' mode', () => native.control('mode')) +
+      btn('Switch to ' + (sync.demo ? 'live' : 'practice') + ' mode', () =>
+        native.control('mode'),
+      ) +
       btn('Open data folder', () => native.control('settings')) +
       '</section><section><h2>Backup and recovery</h2><p>Automatic snapshots include sales, inventory, photos and tasks. Credentials stay on this computer. Stop automation before restoring.</p>' +
       btn('Back up now', async () => {
@@ -490,6 +543,18 @@ function settingsPage() {
   c.onchange = () => (localStorage.autoRemoval = c.checked ? 'yes' : 'no')
   label.append(c, 'Open remaining assisted listings when I review a sold item')
   $('app').querySelector('section').append(label)
+  if (!sync.demo) {
+    let option = document.createElement('label'),
+      input = document.createElement('input')
+    input.type = 'checkbox'
+    input.checked = localStorage.salePages === 'yes'
+    input.onchange = () => (localStorage.salePages = input.checked ? 'yes' : 'no')
+    option.append(
+      input,
+      'Open linked listings for removal after the last unit sells while I’m on Dashboard, Inventory or the sold item. I’ll remove them on each site.',
+    )
+    label.after(option)
+  }
   $('json').onchange = (e) =>
     attempt(async () => {
       let rows = JSON.parse(await e.target.files[0].text())

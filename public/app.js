@@ -67,7 +67,13 @@ function download(data, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000)
 }
 const statusOf = (x) =>
-    sync.jobs[x.id]?.sold && !x.sale ? 'Sold' : x.sale ? 'Sold' : x.live.length ? 'Listed' : 'Draft',
+    sync.jobs[x.id]?.sold && !x.sale
+      ? 'Sold'
+      : x.sale
+        ? 'Sold'
+        : x.live.length
+          ? 'Listed'
+          : 'Draft',
   photo = (x) => (x.photos.length ? '<img alt="" src="' + x.photos[0] + '">' : '')
 function field(id, label, v = '', type = 'text', required = false) {
   return (
@@ -102,6 +108,7 @@ function edit(x = { sites: [], live: [], photos: [] }) {
       esc(x.desc) +
       '</textarea></label><div class=row>' +
       field('price', 'Asking price ($)', x.price, 'number', true) +
+      field('originalPrice', 'Original retail price ($) · optional', x.originalPrice, 'number') +
       field('cost', 'Item cost ($)', x.cost ?? 0, 'number', true) +
       '</div>' +
       field('sku', 'SKU · blank generates one', x.sku) +
@@ -126,13 +133,17 @@ function edit(x = { sites: [], live: [], photos: [] }) {
             m +
             '" ' +
             (x.sites.includes(m) ? 'checked ' : '') +
-            (x.live.includes(m) || sync.jobs[x.id]?.links[m] || x.sale?.market === m ? 'disabled' : '') +
+            (x.live.includes(m) || sync.jobs[x.id]?.links[m] || x.sale?.market === m
+              ? 'disabled'
+              : '') +
             '>' +
             m +
             '</label>',
         )
         .join('') +
-      '<button class=primary id=save>Save & continue</button></section></form>',
+      '<button class=primary id=save>Save & continue</button>' +
+      (sync.demo ? '' : '<button id=saveQueue>Save & open browser queue</button>') +
+      '</section></form>',
   )
   function render() {
     $('pics').innerHTML = pics
@@ -172,6 +183,7 @@ function edit(x = { sites: [], live: [], photos: [] }) {
       sites: [...form.querySelectorAll('[name=site]:checked')].map((e) => e.value),
       photos: pics,
       price: +$('price').value,
+      originalPrice: $('originalPrice').value ? +$('originalPrice').value : null,
       cost: +$('cost').value,
       quantity: +$('quantity').value,
     }
@@ -220,6 +232,7 @@ function edit(x = { sites: [], live: [], photos: [] }) {
   editorTools(values, draft)
   $('files').onchange = async (e) => {
     let form = $('form')
+    if ($('saveQueue')) $('saveQueue').disabled = true
     $('save').disabled = true
     try {
       for (let file of e.target.files) {
@@ -239,6 +252,7 @@ function edit(x = { sites: [], live: [], photos: [] }) {
       toast('Could not read a photo. Try JPEG or PNG.')
     } finally {
       if (form === $('form')) {
+        if ($('saveQueue')) $('saveQueue').disabled = false
         $('save').disabled = false
         e.target.value = ''
       }
@@ -258,26 +272,23 @@ function edit(x = { sites: [], live: [], photos: [] }) {
       )
         return
       clearTimeout(debounce)
+      if ($('saveQueue')) $('saveQueue').disabled = true
       $('save').disabled = true
       try {
         await change('save', { rows: [y] })
         await request('draft', { x: null })
-        desk(byId(key))
+        const saved = byId(key)
+        desk(saved)
+        if (e.submitter?.id === 'saveQueue' && !soldOn(saved)) browserRuns.start([saved])
       } finally {
+        if (form.isConnected && $('saveQueue')) $('saveQueue').disabled = false
         if (form.isConnected) $('save').disabled = false
       }
     })
   }
 }
 function details(x) {
-  return [
-    x.desc,
-    ...['brand', 'size', 'condition', 'color', 'style', 'shipping']
-      .filter((k) => x[k])
-      .map((k) => k[0].toUpperCase() + k.slice(1) + ': ' + x[k]),
-  ]
-    .filter(Boolean)
-    .join('\n')
+  return listingTools.fields(x).description
 }
 function desk(x) {
   actions = []
@@ -313,7 +324,9 @@ function desk(x) {
           ' · ' +
           (x.sale.estimated ? 'Estimated profit ' : 'Profit ') +
           money(net(x.sale)) +
-          (x.live.length ? ' · Remove remaining listings on each site to prevent another sale.' : '') +
+          (x.live.length
+            ? ' · Remove remaining listings on each site to prevent another sale.'
+            : '') +
           '</aside>'
         : '') +
       '<div class=grid><section><h2>' +

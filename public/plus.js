@@ -111,7 +111,19 @@ async function initPlus() {
       if (diff) {
         items = await request('list')
         items.forEach(reconcile)
+        if (!browser.hidden && current && byId(current.id)?.rev !== current.rev) {
+          const refreshed = byId(current.id)
+          closeBrowser()
+          if (refreshed) desk(refreshed)
+          else overview()
+          toast('Stock or listing changed. Check this item before continuing.')
+        }
       }
+      if (browserRuns.isActive() && sync.prefs.paused) {
+        overview()
+        toast('Browser queue paused.')
+      }
+      autoOpenRemoval()
       if (changed && !dirty && browser.hidden && !document.querySelector('dialog[open]')) {
         if ($('dashView')) overview()
         else if ($('taskList')) tasks()
@@ -332,7 +344,10 @@ function publishFields(targets, x) {
       : '') +
     (x.category
       ? btn('Remember category mapping', () => {
-          defaults[x.category] = { category: $('ebCategory')?.value, taxonomy: $('taxonomy')?.value }
+          defaults[x.category] = {
+            category: $('ebCategory')?.value,
+            taxonomy: $('taxonomy')?.value,
+          }
           localStorage.listingDefaults = JSON.stringify(defaults)
           toast('Saved for ' + x.category)
         })
