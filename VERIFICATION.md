@@ -1,3 +1,9 @@
+# Listing Desk 2.4.0 browser preview
+
+28 unit tests passed. The offline autofill test uses one synthetic form across three intercepted URLs. It exercises empty text and price inputs, an exact select, a manual combobox, original price, existing values, login guard, two ordered photos, duplicate handoff suppression and absence of submission. No site upload or seller permission was verified. The additional packaged Linux queue test exercised field order, marketplace price, item advance, resume after restart, skip on changed revision, skip by choice and the save-to-browser button. Packaged Linux desktop, controls and offline browser tests passed. The browser test substitutes in-memory pages for marketplace pages, sends keyboard input through Electron, links three URLs, matches a Mercari URL to the inventory, records a test sale, confirms one remaining listing, leaves the queue and resumes the other from the dashboard. It cannot establish that current seller forms accept each shortcut or file drop. No live orders or listing mutations were performed. Windows was cross-built and its NSIS archive tested with 7-Zip, without a Windows runtime test.
+
+The seller must publish and remove listings on Poshmark, Mercari and Facebook Marketplace and record sales from those sites. The new queue tracks the seller's confirmation, not independent marketplace verification. Earlier release notes follow.
+
 # Listing Desk 2.3.0 — engineering handoff
 
 ## Scope and evidence

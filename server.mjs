@@ -186,7 +186,8 @@ export async function request({ action, id, x, rows, p = {}, market, targets, du
     w.transact(() => {
       for (let [id, j] of Object.entries(w.state.jobs))
         for (let [m, l] of Object.entries(j.links))
-          if (l.state === 'Live' && w.report().enabled.includes(m)) w.schedule('audit', m, Number(id))
+          if (l.state === 'Live' && w.report().enabled.includes(m))
+            w.schedule('audit', m, Number(id))
     })
     await tick()
     return status()
@@ -213,7 +214,11 @@ export async function request({ action, id, x, rows, p = {}, market, targets, du
     )
     const expected = item.prices?.WooCommerce || item.price
     check(
-      validMoney(p.price) && p.price > 0 && p.price < expected && Number.isSafeInteger(due) && due > 0,
+      validMoney(p.price) &&
+        p.price > 0 &&
+        p.price < expected &&
+        Number.isSafeInteger(due) &&
+        due > 0,
       'Enter a lower positive price and valid time.',
     )
     check(
@@ -238,7 +243,10 @@ export async function request({ action, id, x, rows, p = {}, market, targets, du
     )
     const op = j.sold ? 'remove' : 'verify'
     if (op === 'remove')
-      check(w.state.prefs.remove && market !== j.sold, 'Enable removal and check the sold marketplace.')
+      check(
+        w.state.prefs.remove && market !== j.sold,
+        'Enable removal and check the sold marketplace.',
+      )
     w.transact(() => {
       w.schedule(op, market, id)
       w.log('Requested ' + op + ' · ' + market)
@@ -249,7 +257,10 @@ export async function request({ action, id, x, rows, p = {}, market, targets, du
   if (action === 'resetLink') {
     const j = w.state.jobs[id],
       l = j?.links[market]
-    check(!w.busy && l?.state === 'Check manually' && !l.id && !j.sold, 'Check this listing manually.')
+    check(
+      !w.busy && l?.state === 'Check manually' && !l.id && !j.sold,
+      'Check this listing manually.',
+    )
     w.transact(() => {
       delete j.links[market]
       for (let t of w.state.queue)
@@ -288,7 +299,8 @@ export async function request({ action, id, x, rows, p = {}, market, targets, du
   }
   if (action === 'save' || action === 'import') {
     check(
-      !w.busy || !rows.some((y) => w.state.queue.some((t) => t.id === y.id && t.status === 'running')),
+      !w.busy ||
+        !rows.some((y) => w.state.queue.some((t) => t.id === y.id && t.status === 'running')),
       'Wait for the active task.',
     )
     w.update(rows, action === 'import')
@@ -408,4 +420,21 @@ export async function request({ action, id, x, rows, p = {}, market, targets, du
     return status()
   }
   throw Error('Unsupported action.')
+}
+
+// Recheck the current revision on each explicit transfer, including after a background sale.
+export function browserItem(id, rev, market) {
+  if (practice || w.state.prefs.paused || !Number.isSafeInteger(id)) return
+  const x = store.one(id)
+  if (
+    !x ||
+    x.rev !== rev ||
+    !x.available ||
+    !x.sites.includes(market) ||
+    x.live.includes(market) ||
+    w.state.jobs[id]?.links[market] ||
+    w.state.jobs[id]?.conflict
+  )
+    return
+  return x
 }

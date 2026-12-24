@@ -43,6 +43,7 @@ export function normalize(raw) {
       ),
     'Check marketplaces or images (up to 40).',
   )
+  check(x.originalPrice == null || validMoney(x.originalPrice), 'Check original retail price.')
   check(validMoney(x.price) && validMoney(x.cost), 'Check prices and costs.')
   for (let k of [
     'sku',

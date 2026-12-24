@@ -14,6 +14,9 @@ const {
 const fs = require('fs'),
   path = require('path'),
   { pathToFileURL } = require('url')
+const { shortcut, writePhotos } = require('./transfer.cjs')
+const listingTools = require('./public/listings.js')
+let transfer, photoDir
 app.setName('Listing Desk')
 if (!app.requestSingleInstanceLock()) app.quit()
 let tray,
@@ -59,10 +62,11 @@ function resize() {
   view.setBounds({ x: 374, y: 62, width: w - 374, height: h - 62 })
 }
 function hide() {
+  transfer = null
   if (view) win.contentView.removeChildView(view)
   view = null
 }
-function open(s, fresh = false) {
+function open(s, fresh = false, context) {
   if (!allowed(s)) return
   let key = domains.find((d) => new URL(s).hostname === d || new URL(s).hostname.endsWith('.' + d))
   hide()
@@ -79,6 +83,29 @@ function open(s, fresh = false) {
     })
     views.set(key, v)
     let wc = v.webContents
+    wc.on('before-input-event', (event, input) => {
+      if (view !== v || !wc.isFocused()) return
+      const action = shortcut(input, transfer, wc.getURL(), engine.browserItem)
+      if (!action) return
+      event.preventDefault()
+      if (action.message) win.webContents.send('hint', action.message)
+      else {
+        const ctx = transfer
+        if (ctx.busy) return
+        ctx.busy = true
+        wc.insertText(action.text)
+          .then(() => {
+            if (transfer === ctx && action.cursor) {
+              ctx.cursor = action.cursor
+              win.webContents.send('cursor', ctx)
+            }
+          })
+          .catch(() => win.webContents.send('hint', 'Click the field first.'))
+          .finally(() => {
+            ctx.busy = false
+          })
+      }
+    })
     wc.setWindowOpenHandler(({ url }) => {
       if (allowed(url)) open(url, true)
       return { action: 'deny' }
@@ -97,6 +124,7 @@ function open(s, fresh = false) {
     })
     wc.once('destroyed', () => views.delete(key))
   }
+  transfer = context
   view = v
   win.contentView.addChildView(v)
   resize()
@@ -222,8 +250,28 @@ app
       }
     })
     handle('browse', open)
+    handle('autofill', (id, rev, market, includePhotos) => {
+      if (
+        !transfer ||
+        transfer.id !== id ||
+        transfer.rev !== rev ||
+        transfer.market !== market ||
+        !view
+      )
+        return { error: 'Reopen the listing in the browser.' }
+      return require('./autofill.cjs').autofill(
+        view.webContents,
+        transfer,
+        engine.browserItem,
+        includePhotos === true,
+      )
+    })
     handle('control', async (op) => {
       let c = view?.webContents
+      if (op === 'restartFields' && transfer && !transfer.busy) {
+        transfer.cursor = 0
+        win.webContents.send('cursor', transfer)
+      }
       if (op === 'close') hide()
       if (op === 'tray') return !!tray
       if (op === 'back' && c?.navigationHistory.canGoBack()) c.navigationHistory.goBack()
@@ -255,17 +303,41 @@ app
       if (Notification.isSupported())
         new Notification({ title: 'Listing Desk', body: String(s).slice(0, 220) }).show()
     })
+    function preparePhotos(pics) {
+      photoDir ||= fs.mkdtempSync(path.join(app.getPath('temp'), 'ListingDesk-'))
+      return writePhotos(fs.mkdtempSync(path.join(photoDir, 'set-')), pics)
+    }
+    app.on('will-quit', () => {
+      if (photoDir) {
+        try {
+          fs.rmSync(photoDir, { recursive: true, force: true })
+        } catch {}
+      }
+    })
     handle('photos', async (id, pics) => {
-      if (!Number.isSafeInteger(id)) return
-      let dir = fs.mkdtempSync(path.join(app.getPath('temp'), 'ListingDesk-' + id + '-'))
-      pics.forEach((p, i) => {
-        if (/^data:image\/jpeg;base64,/.test(p))
-          fs.writeFileSync(
-            path.join(dir, String(i + 1).padStart(2, '0') + '.jpg'),
-            Buffer.from(p.split(',')[1], 'base64'),
-          )
-      })
-      await shell.openPath(dir)
+      if (Number.isSafeInteger(id) && pics.length)
+        await shell.openPath(path.dirname(preparePhotos(pics)[0]))
+    })
+    ipcMain.on('drag-photos', (event) => {
+      if (
+        event.sender !== win.webContents ||
+        event.senderFrame?.url !== local ||
+        !transfer ||
+        !view
+      )
+        return
+      const { id, rev, market } = transfer
+      if (!listingTools.parse(market, view.webContents.getURL())?.create) return
+      const x = engine.browserItem(id, rev, market)
+      if (!x?.photos.length)
+        return win.webContents.send('hint', 'Reopen this item and check stock.')
+      try {
+        const files = preparePhotos(x.photos)
+        const icon = nativeImage.createFromPath(files[0]).resize({ width: 64 })
+        event.sender.startDrag({ file: files[0], files, icon })
+      } catch {
+        win.webContents.send('hint', 'Use Show photos and select the files instead.')
+      }
     })
     await win.loadFile(path.join(__dirname, 'public/ListingDesk.html'))
     const show = (status) => {

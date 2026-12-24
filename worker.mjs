@@ -1,3 +1,4 @@
+import listingTools from './public/listings.js'
 import { normalize, platforms, check, validMoney, stamp } from './storage.mjs'
 import { randomUUID } from 'node:crypto'
 const linkId = (s, t) => s.jobs[t.id]?.links[t.market]?.id
@@ -16,7 +17,11 @@ const errText = (e) => (e.safe ? e.message : 'Connection failed. Check internet 
 export function safe(message) {
   return Object.assign(Error(message), { safe: true })
 }
-export function worker(store, clients, { mode = 'live', clock = Date.now, notify = () => {} } = {}) {
+export function worker(
+  store,
+  clients,
+  { mode = 'live', clock = Date.now, notify = () => {} } = {},
+) {
   const demo = mode === 'demo',
     enabled = Object.keys(clients)
   let state = store.get('worker') || {
@@ -159,7 +164,10 @@ export function worker(store, clients, { mode = 'live', clock = Date.now, notify
         validateUnique(x, all)
         for (let [m, url] of Object.entries(x.urls || {}))
           check(
-            !all.some((y) => y.id !== x.id && y.urls?.[m] === url),
+            !all.some(
+              (y) =>
+                y.id !== x.id && (y.urls?.[m] === url || listingTools.same(m, y.urls?.[m], url)),
+            ),
             'Listing URL already linked to another item.',
           )
         if (old?.unknownCost && old.cost !== x.cost) x.unknownCost = false
@@ -185,7 +193,10 @@ export function worker(store, clients, { mode = 'live', clock = Date.now, notify
     check(!state.jobs[id]?.conflict && !state.jobs[id]?.sold, 'Sold item. Review inventory first.')
     for (let k of targets) {
       check(
-        enabled.includes(k) && x.sites.includes(k) && !x.live.includes(k) && !state.jobs[id]?.links[k],
+        enabled.includes(k) &&
+          x.sites.includes(k) &&
+          !x.live.includes(k) &&
+          !state.jobs[id]?.links[k],
         'Existing or unavailable listing on ' + k,
       )
       check((x.prices?.[k] || x.price) > 0, 'Enter a price for ' + k)
@@ -338,7 +349,8 @@ export function worker(store, clients, { mode = 'live', clock = Date.now, notify
       store.put('event:' + key, true)
     }
     for (let task of state.queue)
-      if (task.market === m && task.type === 'orders' && task.status === 'review') task.status = 'done'
+      if (task.market === m && task.type === 'orders' && task.status === 'review')
+        task.status = 'done'
     state.checks[m] = { time: started }
   }
   function preference(p) {
@@ -370,7 +382,10 @@ export function worker(store, clients, { mode = 'live', clock = Date.now, notify
   }
   function control(key, action) {
     let t = state.queue.find((t) => t.key === key)
-    check(t && !['running', 'done', 'cancelled'].includes(t.status), 'This task cannot be changed now.')
+    check(
+      t && !['running', 'done', 'cancelled'].includes(t.status),
+      'This task cannot be changed now.',
+    )
     if (action === 'cancel') {
       t.status = 'cancelled'
       if (t.type === 'publish' && !t.started) {
@@ -389,7 +404,8 @@ export function worker(store, clients, { mode = 'live', clock = Date.now, notify
       )
       check(
         !state.queue.some(
-          (q) => q !== t && pending(q) && q.market === t.market && q.id === t.id && q.type === t.type,
+          (q) =>
+            q !== t && pending(q) && q.market === t.market && q.id === t.id && q.type === t.type,
         ),
         'Another task is already queued.',
       )
@@ -505,12 +521,19 @@ export function worker(store, clients, { mode = 'live', clock = Date.now, notify
       return
     }
     if (t.type === 'publish') {
-      if (!x.available || j.sold || j.conflict) throw safe('Stock changed. Review before publishing.')
+      if (!x.available || j.sold || j.conflict)
+        throw safe('Stock changed. Review before publishing.')
       l.state = 'Submitting'
       flush()
       const result = demo
         ? 'demo-' + t.id
-        : await c.publish({ ...x, price: x.prices?.[m] || x.price }, store.get(t.key), l, flush, signal)
+        : await c.publish(
+            { ...x, price: x.prices?.[m] || x.price },
+            store.get(t.key),
+            l,
+            flush,
+            signal,
+          )
       if (!result || match(m, result).some((id) => Number(id) !== x.id))
         throw safe('Unable to verify a unique listing ID.')
       l.id = result
@@ -518,7 +541,8 @@ export function worker(store, clients, { mode = 'live', clock = Date.now, notify
       flush()
       active()
     }
-    if (t.type === 'audit' && l.state !== 'Live') throw safe('Listing changed. Review current status.')
+    if (t.type === 'audit' && l.state !== 'Live')
+      throw safe('Listing changed. Review current status.')
     if (t.type === 'verify' && (j.sold || j.conflict || !x.available))
       throw safe('Verify association manually.')
     if (match(m, l.id).length !== 1) throw safe('Ambiguous listing. Check the marketplace ID.')
@@ -539,7 +563,12 @@ export function worker(store, clients, { mode = 'live', clock = Date.now, notify
       throw safe('Unexpected marketplace status. Please check the listing.')
     if (t.type === 'verify')
       for (let old of state.queue)
-        if (old.type === 'publish' && old.id === t.id && old.market === m && old.status === 'review')
+        if (
+          old.type === 'publish' &&
+          old.id === t.id &&
+          old.market === m &&
+          old.status === 'review'
+        )
           old.status = 'done'
     l.state = status === 'active' ? 'Live' : 'Removed'
     l.verified = clock()
@@ -565,7 +594,10 @@ export function worker(store, clients, { mode = 'live', clock = Date.now, notify
                 enabled.includes(k) &&
                 !state.queue.some(
                   (t) =>
-                    t.type === 'audit' && t.id === Number(id) && t.market === k && t.status === 'review',
+                    t.type === 'audit' &&
+                    t.id === Number(id) &&
+                    t.market === k &&
+                    t.status === 'review',
                 )
               )
                 schedule('audit', k, Number(id)).recurring = 'audit'
@@ -583,7 +615,9 @@ export function worker(store, clients, { mode = 'live', clock = Date.now, notify
               (t.type !== 'remove' || state.prefs.remove) &&
               (!t.recurring || state.prefs[t.recurring]),
           )
-          .sort((a, b) => Number(b.type === 'remove') - Number(a.type === 'remove') || a.due - b.due)[0]
+          .sort(
+            (a, b) => Number(b.type === 'remove') - Number(a.type === 'remove') || a.due - b.due,
+          )[0]
         if (!t) break
         controller = new AbortController()
         state.running = t.type
@@ -618,17 +652,23 @@ export function worker(store, clients, { mode = 'live', clock = Date.now, notify
           if (t.type === 'publish' && linkId(state, t) && e.temporary) {
             schedule('verify', t.market, t.id, clock() + 30000)
           }
-          let retry = t.type !== 'publish' && e.temporary && !controller.signal.aborted && t.attempt < 6
+          let retry =
+            t.type !== 'publish' && e.temporary && !controller.signal.aborted && t.attempt < 6
           t.status = retry ? 'retry' : 'review'
-          t.due = clock() + Math.max(e.retryAfter || 0, Math.min(3600000, 30000 * 2 ** (t.attempt - 1)))
-          if (t.type === 'orders') state.checks[t.market] = { ...state.checks[t.market], error: msg }
+          t.due =
+            clock() + Math.max(e.retryAfter || 0, Math.min(3600000, 30000 * 2 ** (t.attempt - 1)))
+          if (t.type === 'orders')
+            state.checks[t.market] = { ...state.checks[t.market], error: msg }
           let link = state.jobs[t.id]?.links[t.market]
           if (link) {
             link.error = msg
             if (t.type === 'publish') link.state = 'Check manually'
             if (t.type === 'remove' && !retry) link.state = 'Check removal'
           }
-          log(t.market + ' · ' + t.type + ' · ' + msg + (retry ? ' Retrying later.' : ''), 'warning')
+          log(
+            t.market + ' · ' + t.type + ' · ' + msg + (retry ? ' Retrying later.' : ''),
+            'warning',
+          )
         } finally {
           delete state.running
           controller = null
@@ -636,7 +676,8 @@ export function worker(store, clients, { mode = 'live', clock = Date.now, notify
         }
       }
       state.queue = state.queue.filter(
-        (t) => !['done', 'cancelled'].includes(t.status) || clock() - (t.finished || t.due) < 86400000,
+        (t) =>
+          !['done', 'cancelled'].includes(t.status) || clock() - (t.finished || t.due) < 86400000,
       )
       flush()
     } finally {

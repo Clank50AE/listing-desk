@@ -1,4 +1,25 @@
-LISTING DESK 2.3  |  First steps
+LISTING DESK 2.4  |  First steps
+
+Browser queue preview
+• In Live mode, choose Save & open browser queue. For a batch, select items under Inventory and choose Queue in browser. Only selected Poshmark, Mercari and Facebook destinations without a saved link are eligible.
+• On a blank create page, use Fill listing & photos only where the marketplace permits it. Verify the seller account first. The site may upload immediately or save a draft. Uncheck Include photos for text only. The app leaves existing values and ambiguous controls for review. Check photos, pricing, required dropdowns, delivery and fees before publishing yourself. Original retail price is optional and separate from your cost.
+• After photos have been passed to a site, repeated clicks for this item on the same browser tab skip photos during this session. Check the previews manually, especially after switching accounts or restarting. A successful file handoff does not confirm server acceptance. Use Show photos for files over the transfer limit (48 MiB encoded total) or unsupported upload widgets.
+• For manual entry, click the field named in the sidebar, then press Ctrl + Shift + Space. Repeat for the next field. This inserts text at the cursor. Check each value and use Restart fields if necessary. Complete any remaining fields manually.
+• After posting, open the public listing. Review its ID, choose Link published page and confirm. The queue opens the next destination or item. Skip item leaves unfinished work in inventory.
+• Return to Inventory to pause. Resume queue on Dashboard or Inventory reopens the next eligible page, even after restart. Check for unfinished drafts and already published items before submitting. The queue remembers confirmed progress only. It skips records changed since selection. Clear the queue before restoring a backup.
+• Under Dashboard, use Review removals and Queue all removals to work through sold items. Verify the item and remove it on the site before confirming. The app does not detect paid orders on these three websites or click their Publish or Delete buttons.
+Browser workflow for Poshmark, Mercari and Facebook Marketplace
+
+These sites require seller action. Listing Desk does not read orders from these three sites, click Publish or remove a listing for you.
+
+1. In Live mode, save the item with your selected marketplaces. Choose Open publishing queue. Sign in directly on each site.
+2. On a supported create page, click a text field and press Ctrl + Shift with a number on the top row. Use 1 for title, 2 for the site price, 3 for description, 4 for brand, 5 for size, 6 for category, 7 for condition and 8 for SKU. Select dropdowns manually. Use the Copy buttons on other pages or if your browser intercepts a shortcut.
+3. Drag photos from the sidebar to a site that accepts file drops, or click Show photos to select them manually. Check order, count, shipping, condition and price before publishing on the site.
+4. Open the public item page and choose Link published page. Verify the title and ID. After you confirm, the next marketplace opens. Save links for every site you use.
+5. After confirming payment in your seller account, record the sale in Inventory. You can also open the linked public item under Browser and choose Review sale. A listing link alone never counts as payment.
+6. In Settings, enable opening linked listings after the last unit sells. When you record a sale or a connected store reports one, the app can open remaining linked listings for review. With the window in the background, return to the Dashboard. Choose Review removals to resume after interruptions. Missing links and conflicts need manual review.
+7. Remove the item on the marketplace. Verify the result there before clicking Confirm removed in Listing Desk. This updates only the inventory on this computer. Repeat for every remaining site.
+
 
 Before upgrading
 In your old app, choose Back up. Close it completely and keep a private copy of the settings folder. Use the same computer and operating system account. This build copies the old inventory and listing links the first time you open each mode. Do not import that inventory a second time. Check the number of items, photos and linked sites. Review old browser listings manually. Older versions cannot read new SQLite changes.
